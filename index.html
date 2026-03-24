@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atlas Pessoal | Meu Mapa</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-dark: #121212;
+            --card-bg: #1e1e1e;
+            --primary: #2ecc71;
+            --text: #e0e0e0;
+            --border: #333;
+        }
+
+        /* AJUSTE ANTI-BUG DO ZOOM */
+        .leaflet-tile-container {
+            transform: none !important;
+            -webkit-transform: none !important;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            margin: 0; background: var(--bg-dark); color: var(--text);
+            display: flex; flex-direction: column; height: 100vh;
+        }
+
+        header {
+            padding: 15px 25px; background: var(--card-bg);
+            border-bottom: 1px solid var(--border);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        header h1 { margin: 0; font-size: 1.2rem; color: var(--primary); letter-spacing: 1px; }
+
+        .main-container { display: flex; flex: 1; overflow: hidden; }
+        
+        .sidebar {
+            padding: 20px; background: var(--card-bg);
+            display: flex; flex-direction: column; gap: 20px;
+            width: 320px; border-right: 1px solid var(--border);
+            overflow-y: auto;
+        }
+
+        #map-container { flex: 1; position: relative; background: #1a1a1a; }
+        #map { height: 100%; width: 100%; }
+
+        .group { display: flex; flex-direction: column; gap: 8px; }
+        label { font-size: 0.75rem; font-weight: 600; color: #888; text-transform: uppercase; }
+
+        input, select, button {
+            padding: 10px; border-radius: 6px; border: 1px solid var(--border);
+            background: #2a2a2a; color: white; font-size: 0.9rem; outline: none;
+        }
+
+        button.btn-main {
+            background: var(--primary); color: #000; font-weight: 700;
+            cursor: pointer; border: none; transition: 0.3s; margin-top: 5px;
+        }
+
+        .cat-card {
+            background: #252525; padding: 10px; border-radius: 8px;
+            display: flex; align-items: center; justify-content: space-between;
+            margin-bottom: 8px; border: 1px solid var(--border);
+        }
+
+        /* Container que sobrepõe o input ao círculo */
+        .color-wrapper {
+            position: relative;
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Deixa o seletor de cores do sistema invisível, mas clicável, por cima de tudo */
+        .color-wrapper input[type="color"] {
+            position: absolute;
+            opacity: 0;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+            border: none;
+            z-index: 2;
+        }
+
+        /* O círculo que o usuário vê (agora com efeito de hover) */
+        .color-circle {
+            width: 16px; 
+            height: 16px;
+            border-radius: 50%;
+            transition: transform 0.2s, box-shadow 0.2s;
+            z-index: 1;
+        }
+
+        .color-wrapper:hover .color-circle {
+            transform: scale(1.3);
+            box-shadow: 0 0 8px rgba(255,255,255,0.3);
+        }
+        .btn-del { background: none; border: none; color: #ff4d4d; cursor: pointer; font-size: 1.2rem; }
+
+        hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+
+        /* MODO DE IMPRESSÃO: Esconde a UI para o print não sair com botões */
+        .printing .sidebar, .printing header { display: none !important; }
+
+    /* Quando a tela for menor que 768px (Celulares e Tablets) */
+    @media (max-width: 768px) {
+        .main-container {
+            flex-direction: column; /* Empilha: Sidebar em cima, Mapa embaixo */
+            height: 100vh;
+        }
+    
+        .sidebar {
+            width: 100% !important; /* Ocupa a largura toda */
+            height: auto;
+            max-height: 40vh; /* Não deixa a barra ocupar a tela inteira */
+            overflow-y: auto; /* Permite rolar a lista de cidades */
+            padding: 10px;
+        }
+    
+        #map {
+            flex: 1; /* O mapa ocupa o resto do espaço disponível */
+            width: 100%;
+        }
+    
+        /* Ajusta os botões flutuantes para não sumirem no celular */
+        .controles-flutuantes {
+            bottom: 10px;
+            right: 10px;
+        }
+    }
+
+
+        .btn-circular:hover {
+            transform: scale(1.1);
+            filter: brightness(1.2);
+}
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>ATLAS PESSOAL</h1>
+        <div style="font-size: 0.8rem; color: #666;">v1.1</div>
+    </header>
+
+    <div class="main-container">
+        <aside class="sidebar">
+            <div class="group">
+                <label>📍 Localizar Cidade</label>
+                <input list="cidades" id="campoBusca" placeholder="Ex: Santos - SP">
+                <datalist id="cidades"></datalist>
+                
+                <label>🏷️ Categoria</label>
+                <select id="selectStatus"></select>
+                
+                <button class="btn-main" onclick="marcar()">ADICIONAR AO MAPA</button>
+            </div>
+
+            
+            <hr>
+
+            <div class="group">
+                <label>Gerenciar Categorias </label>
+                <div style="display: flex; gap: 5px;">
+                    <input type="text" id="novaCatNome" placeholder="Nova..." style="flex: 1;">
+                    <input type="color" id="novaCatCor" value="#2ecc71" style="width: 45px; padding: 2px; cursor: pointer;">
+                    <button onclick="addCategoria()" style="padding: 0 15px; cursor: pointer;">+</button>
+                </div>
+                <div id="listaCategoriasUI" style="margin-top: 10px;"></div>
+            </div>
+
+            <hr>
+
+            <div class="group">
+                <label> Visualização</label>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem;">
+                    <input type="checkbox" id="checkContornos" checked onchange="alternarContornos()" style="width: auto; cursor: pointer;">
+                    <span>Exibir contornos</span>
+                </div>
+                <button onclick="exportarPNG()" style="background: #3498db; color: white; margin-top: 10px;">BAIXAR MAPA (PNG)</button>
+                <button onclick="resetarMapa()" style="margin-top: 5px; font-size: 0.8rem; background: #333; border: none; color: #777;">Limpar Tudo</button>
+            </div>
+        </aside>
+
+        <div id="map-container">
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="script.js"></script>
+
+    <div class="controles-flutuantes" style="position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 1000;">
+    
+    <label class="btn-circular" title="Carregar Backup" style="background: #34495e; width: 45px; height: 45px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; color: white; box-shadow: 0 4px 10px rgba(0,0,0,0.3); transition: 0.3s;">
+        📂
+        <input type="file" id="importarInput" accept=".json" onchange="importarDados(event)" style="display: none;">
+    </label>
+
+    <button onclick="exportarDados()" class="btn-circular" title="Salvar Backup (Disquete)" style="background: #2980b9; width: 45px; height: 45px; border-radius: 50%; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; color: white; box-shadow: 0 4px 10px rgba(0,0,0,0.3); font-size: 20px; transition: 0.3s;">
+        💾
+    </button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+</div>
+</body>
+</html>
